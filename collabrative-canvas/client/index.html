@@ -1,0 +1,211 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Collaborative Drawing Canvas</title>
+    <link href="https://stackpath.bootstrapcdn.com/bootstrap/4.5.2/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <!-- Landing page (shown when no roomId) -->
+    <div id="landingPage" style="text-align: center; padding: 50px; color: white; min-height: 100vh; display: flex; flex-direction: column; justify-content: center; align-items: center; background: linear-gradient(to right, #000428, #004e92);">
+        <h1>Welcome to Collaborative Drawing Platform</h1>
+        <p style="margin-top: 20px; opacity: 0.8;">Create a new room or join an existing one to start drawing together!</p>
+        <div style="margin-top: 30px;">
+            <button id="createRoomBtn" class="btn btn-primary btn-lg" style="margin: 10px; padding: 15px 30px; font-size: 18px;">Create New Room</button>
+            <div style="margin-top: 30px;">
+                <p style="margin-bottom: 10px;">Or join an existing room:</p>
+                <input type="text" id="roomIdInput" placeholder="Enter Room ID" style="padding: 12px; margin: 10px; border-radius: 5px; width: 300px; font-size: 16px;">
+                <br>
+                <button id="joinRoomBtn" class="btn btn-success btn-lg" style="margin: 10px; padding: 12px 25px; font-size: 16px;">Join Room</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Canvas page (shown when roomId exists) -->
+    <div id="canvasPage" style="display: none;">
+        <div class="container">
+            <div class="side-palette">
+                <h2 class="text-white">Tools</h2>
+                <div class="palette-control">
+                    <label for="penStyle" class="text-white">Pen Style</label>
+                    <select class="form-control" id="penStyle">
+                        <option value="solid">Solid</option>
+                        <option value="dashed">Dashed</option>
+                        <option value="dotted">Dotted</option>
+                    </select>
+                </div>
+                <div class="palette-control">
+                    <label for="brushStyle" class="text-white">Brush Style</label>
+                    <select class="form-control" id="brushStyle">
+                        <option value="pen">Pen</option>
+                        <option value="highlighter">Highlighter</option>
+                        <option value="spray">Spray</option>
+                        <option value="shiny">Shiny</option>
+                    </select>
+                </div>
+                <div class="palette-control">
+                    <label for="color" class="text-white">Color</label>
+                    <input type="color" class="form-control" id="color" value="#000000">
+                </div>
+                <div class="palette-control">
+                    <label for="thickness" class="text-white">Thickness</label>
+                    <input type="range" class="form-control-range" id="thickness" min="1" max="10">
+                </div>
+                <div class="palette-control">
+                    <label for="opacity" class="text-white">Opacity</label>
+                    <input type="range" class="form-control-range" id="opacity" min="0.1" max="1" step="0.1">
+                </div>
+                <button class="palette-button" id="eraserButton">Eraser</button>
+                <button class="palette-button" id="undoButton">Undo</button>
+                <button class="palette-button" id="redoButton">Redo</button>
+                <button class="palette-button" id="clearButton">Clear Canvas</button>
+                <div class="palette-control" style="margin-top: 20px;">
+                    <h3 class="text-white">Online Users</h3>
+                    <div id="usersList" class="users-list"></div>
+                </div>
+            </div>
+            <div class="main-content">
+                <div class="canvas-container">
+                    <canvas id="canvas" class="border"></canvas>
+                    <canvas id="cursorCanvas"></canvas>
+                </div>
+            </div>
+        </div>
+        <div class="marquee-container">
+            <div class="marquee">
+                <p>Welcome to Collaborative Drawing Platform</p>
+            </div>
+        </div>
+    </div>
+
+    <script src="/socket.io/socket.io.js"></script>
+    <script src="canvas.js"></script>
+    <script src="websocket.js"></script>
+    <script src="main.js"></script>
+    <script>
+        // Landing page logic
+        const urlParams = new URLSearchParams(window.location.search);
+        const roomId = urlParams.get('roomId');
+        
+        if (roomId) {
+            document.getElementById('landingPage').style.display = 'none';
+            document.getElementById('canvasPage').style.display = 'block';
+        } else {
+            document.getElementById('landingPage').style.display = 'block';
+            document.getElementById('canvasPage').style.display = 'none';
+            
+            const socket = io();
+            const createRoomBtn = document.getElementById('createRoomBtn');
+            const joinRoomBtn = document.getElementById('joinRoomBtn');
+            const roomIdInput = document.getElementById('roomIdInput');
+            let isConnected = false;
+            
+            // Wait for socket connection before allowing room creation
+            socket.on('connect', () => {
+                console.log('Connected to server');
+                isConnected = true;
+                if (createRoomBtn) createRoomBtn.disabled = false;
+                if (joinRoomBtn) joinRoomBtn.disabled = false;
+            });
+            
+            // Check if already connected (socket.io auto-connects)
+            if (socket.connected) {
+                console.log('Already connected to server');
+                isConnected = true;
+                if (createRoomBtn) createRoomBtn.disabled = false;
+                if (joinRoomBtn) joinRoomBtn.disabled = false;
+            }
+            
+            socket.on('disconnect', () => {
+                console.log('Disconnected from server');
+                isConnected = false;
+                createRoomBtn.disabled = true;
+                joinRoomBtn.disabled = true;
+            });
+            
+            socket.on('connect_error', (error) => {
+                console.error('Connection error:', error);
+                alert('Failed to connect to server. Please refresh the page.');
+            });
+            
+            // Disable buttons until connected
+            createRoomBtn.disabled = true;
+            joinRoomBtn.disabled = true;
+            
+            createRoomBtn.addEventListener('click', () => {
+                if (!isConnected) {
+                    alert('Not connected to server. Please wait...');
+                    return;
+                }
+                console.log('Creating room...');
+                createRoomBtn.disabled = true;
+                createRoomBtn.textContent = 'Creating...';
+                socket.emit('createRoom');
+            });
+            
+            joinRoomBtn.addEventListener('click', () => {
+                if (!isConnected) {
+                    alert('Not connected to server. Please wait...');
+                    return;
+                }
+                const roomId = roomIdInput.value.trim();
+                if (!roomId) {
+                    alert('Please enter a room ID');
+                    return;
+                }
+                console.log('Joining room:', roomId);
+                joinRoomBtn.disabled = true;
+                joinRoomBtn.textContent = 'Joining...';
+                socket.emit('joinRoom', { roomId });
+            });
+            
+            socket.on('roomCreated', (data) => {
+                console.log('Room created:', data);
+                const roomId = typeof data === 'string' ? data : data.roomId;
+                if (roomId) {
+                    // Small delay to ensure room is fully created before redirect
+                    setTimeout(() => {
+                        window.location.href = `/?roomId=${roomId}`;
+                    }, 100);
+                } else {
+                    alert('Failed to create room. Please try again.');
+                    createRoomBtn.disabled = false;
+                    createRoomBtn.textContent = 'Create New Room';
+                }
+            });
+            
+            socket.on('roomJoined', (data) => {
+                console.log('Room joined:', data);
+                const roomId = typeof data === 'string' ? data : data.roomId;
+                if (roomId) {
+                    // Small delay to ensure room join is complete before redirect
+                    setTimeout(() => {
+                        window.location.href = `/?roomId=${roomId}`;
+                    }, 100);
+                } else {
+                    alert('Failed to join room. Please try again.');
+                    joinRoomBtn.disabled = false;
+                    joinRoomBtn.textContent = 'Join Room';
+                }
+            });
+            
+            socket.on('roomNotFound', (roomId) => {
+                alert(`Room "${roomId}" not found! It may have expired or been deleted. Please create a new room or check the room ID.`);
+                joinRoomBtn.disabled = false;
+                joinRoomBtn.textContent = 'Join Room';
+            });
+            
+            socket.on('error', (data) => {
+                alert(data.message || 'An error occurred. Please try again.');
+                createRoomBtn.disabled = false;
+                createRoomBtn.textContent = 'Create New Room';
+                joinRoomBtn.disabled = false;
+                joinRoomBtn.textContent = 'Join Room';
+            });
+        }
+    </script>
+</body>
+</html>
